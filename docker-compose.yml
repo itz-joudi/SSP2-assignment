@@ -1,0 +1,51 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: southpark-rabbitmq
+    ports:
+      - "5672:5672"   # AMQP
+      - "15672:15672" # Management UI (guest / guest)
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  go-api:
+    build: ./go-api
+    container_name: southpark-api
+    ports:
+      - "8080:8080"
+    environment:
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      RABBITMQ_EXCHANGE: southpark
+      RABBITMQ_QUEUE: southpark_messages
+      RABBITMQ_BINDING_KEY: "messages.#"
+      HTTP_ADDR: ":8080"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  python-consumer:
+    build: ./python-consumer
+    container_name: southpark-consumer
+    environment:
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      RABBITMQ_EXCHANGE: southpark
+      RABBITMQ_QUEUE: southpark_messages
+      RABBITMQ_BINDING_KEY: "messages.#"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  message-sender:
+    build: ./message-sender
+    container_name: southpark-sender
+    environment:
+      API_URL: http://go-api:8080
+      SEND_INTERVAL_SECONDS: "3"
+    depends_on:
+      - go-api
+    restart: unless-stopped
